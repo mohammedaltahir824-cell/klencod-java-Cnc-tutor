@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CNC Simulator</title>
+<style>
+:root{--bg:#14181c;--pn:#1d242b;--ln:#33404b;--tx:#e6e9ec;--mu:#8a98a5;--cut:#f2b134;--rp:#6b7b88;--tool:#4fd1c5;--er:#ff6b5e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;padding:12px;max-width:900px;margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+h1{font-size:19px;margin:0}
+header p{margin:0;color:var(--mu);font-size:13px}
+button{background:var(--pn);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:9px 13px;font:inherit;font-size:14px;cursor:pointer;min-height:40px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--tool);outline-offset:1px}
+button.pri{background:var(--cut);color:#1a1405;border-color:var(--cut);font-weight:600}
+section{background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:10px;margin-bottom:10px}
+h2{font-size:14px;margin:0 0 6px;color:var(--mu);font-weight:600}
+canvas{width:100%;display:block;background:#10151a;border-radius:6px}
+#c1{height:300px}#c2{height:140px}
+.bar{display:flex;gap:8px;align-items:center;margin-top:8px}
+.bar input[type=range]{flex:1;accent-color:var(--cut);min-width:0}
+#ro{font:13px ui-monospace,Consolas,monospace;color:var(--tool);margin-top:6px;direction:ltr;text-align:start;min-height:20px}
+#hint{background:#10151a;border-inline-start:3px solid var(--tool);padding:8px 10px;border-radius:4px;font-size:14px;margin-bottom:10px;min-height:42px}
+#warn{margin:0;padding:0;list-style:none;font-size:13.5px}
+#warn li{padding:5px 8px;border-inline-start:3px solid var(--er);margin-bottom:4px;background:#241a1a;border-radius:3px}
+#warn li.info{border-color:var(--rp);background:#1a2128;color:var(--mu)}
+#warn li.ok{border-color:var(--tool);background:#13262a;color:var(--tx)}
+.tw{overflow-x:auto;direction:ltr}
+table{border-collapse:collapse;min-width:100%}
+th{font:600 12px ui-monospace,Consolas,monospace;color:var(--mu);padding:4px 2px;text-align:center}
+td{padding:2px}
+td input{width:56px;background:#10151a;color:var(--tx);border:1px solid var(--ln);border-radius:4px;padding:7px 4px;font:14px ui-monospace,Consolas,monospace;text-align:center;min-height:38px}
+td input.nt{width:130px;text-align:start}
+td input.n{width:50px;color:var(--mu)}
+tr.on td input{border-color:var(--cut);background:#221d0e}
+td button{padding:4px 9px;min-height:34px;color:var(--er)}
+.act{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.lg{display:flex;gap:14px;font-size:12.5px;color:var(--mu);margin-top:6px;flex-wrap:wrap}
+.lg i{display:inline-block;width:18px;height:0;border-top:3px solid;vertical-align:middle;margin-inline-end:4px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1 id="t-title"></h1><p id="t-sub"></p></div>
+  <button id="lang" aria-label="language">EN</button>
+</header>
+
+<div id="hint"></div>
+
+<section>
+  <h2 id="t-top"></h2>
+  <canvas id="c1"></canvas>
+  <div class="lg"><span><i style="border-color:var(--cut)"></i><b id="t-cut"></b></span><span><i style="border-color:var(--rp);border-top-style:dashed"></i><b id="t-rapid"></b></span></div>
+  <div class="bar">
+    <button id="play" class="pri"></button>
+    <input id="sl" type="range" min="0" max="0" value="0" aria-label="progress">
+    <button id="rst"></button>
+  </div>
+  <div id="ro"></div>
+</section>
+
+<section>
+  <h2 id="t-depth"></h2>
+  <canvas id="c2"></canvas>
+</section>
+
+<section>
+  <h2 id="t-warns"></h2>
+  <ul id="warn"></ul>
+</section>
+
+<section>
+  <div class="tw"><table id="tb"></table></div>
+  <div class="act">
+    <button id="add"></button>
+    <button id="ex" class="pri"></button>
+    <button id="clr"></button>
+  </div>
+</section>
+
+<script>
+const $=s=>document.querySelector(s);
+const COLS=['n','g','m','x','y','z','i','j','f','s','note'];
+const T={
+ar:{title:'مُحاكي أكواد CNC',sub:'اكتب الكود وشوف المسار على المشغولة',top:'منظر علوي (X-Y)',depth:'منظر العمق (Z)',warns:'ملاحظات على الكود',
+cut:'قطع',rapid:'حركة سريعة',play:'تشغيل',pause:'إيقاف',rst:'من البداية',add:'إضافة سطر',ex:'تحميل المثال 3',clr:'مسح الكل',
+hint:'اضغط على خانة G أو M لتعرف معنى الكود.',ok:'مفيش أخطاء في الكود.',row:'سطر',
+noG:'فيه إحداثيات بدون كود حركة (G00 / G01 / G02 / G03).',noF:'القطع محتاج سرعة تغذية F.',noSpin:'القطع والسبندل مش شغال، حط M03 + S الأول.',
+arcBad:'الدائرة غير صحيحة: بُعد المركز عن البداية {a} وعن النهاية {b}. راجع I و J.',noIJ:'G02 / G03 محتاج قيم I و J.',later:'الكود {c} هيتحاكى في مرحلة لاحقة.',
+fix:'تنبيه: في ورقة الشرح كان Y=150 في سطر 160، صححناها لـ 50.'},
+en:{title:'CNC Code Simulator',sub:'Type code and watch the toolpath on the part',top:'Top view (X-Y)',depth:'Depth view (Z)',warns:'Code check',
+cut:'Cut',rapid:'Rapid move',play:'Play',pause:'Pause',rst:'Restart',add:'Add row',ex:'Load Example 3',clr:'Clear all',
+hint:'Tap a G or M cell to see what the code means.',ok:'No problems found.',row:'Row',
+noG:'Coordinates without a motion code (G00 / G01 / G02 / G03).',noF:'Cutting needs a feed rate F.',noSpin:'Cutting while the spindle is off. Add M03 + S first.',
+arcBad:'Invalid arc: centre is {a} from the start and {b} from the end. Check I and J.',noIJ:'G02 / G03 needs I and J values.',later:'Code {c} will be simulated in a later phase.',
+fix:'Note: the handout has Y=150 on row 160; corrected to 50.'}};
+const D={
+G:{0:['حركة سريعة بدون قطع','Rapid move, no cutting'],1:['حركة خطية مع قطع (محتاجة F)','Linear cut (needs F)'],
+2:['دائرة مع عقارب الساعة. X,Y = النهاية، I,J = بُعد المركز','Clockwise arc. X,Y = end, I,J = centre offset'],
+3:['دائرة عكس عقارب الساعة','Counter-clockwise arc'],
+28:['مرآة: (0,1) حول x، (1,0) حول y، (1,1) الاتنين، فاضي = إلغاء','Mirror: (0,1) about x, (1,0) about y, (1,1) both, empty = cancel'],
+70:['وحدات بالبوصة','Inch units'],71:['وحدات متري (mm)','Metric units (mm)'],80:['إلغاء الدورة الجاهزة','Cancel canned cycle'],
+83:['ثقب متدرج: X عدد الثقوب، Z العمق، I,J المركز','Peck drilling: X holes, Z depth, I,J centre'],
+87:['فرز دائري: X قطر خارجي، Y قطر داخلي، Z عمق','Dish milling: X outer dia, Y inner dia, Z depth'],
+90:['إحداثيات مطلقة','Absolute data'],91:['إحداثيات تزايدية (من النقطة الحالية)','Incremental data (from current point)'],
+94:['التغذية mm/min','Feed in mm/min'],95:['التغذية mm/rev','Feed in mm/rev']},
+M:{2:['نهاية البرنامج','End of program'],3:['تشغيل السبندل (مع S)','Spindle start (with S)'],5:['إيقاف السبندل','Spindle stop'],
+6:['تغيير الأداة','Tool change'],92:['بداية Subroutine','Start subroutine'],93:['نهاية Subroutine','End subroutine'],94:['استدعاء Subroutine','Call subroutine']}};
+const EX=["10,90","20,71","30,94","40,0,,0,0,5","50,0,,145,50","60,,3,,,,,,,1500","70,1,,,,-5,,,100","80,2,,130,35,,15,0,100","90,2,,122,37,,0,15,100","100,3,,80,30,,18,24,100","110,2,,45,10,,35,20,100","120,2,,5,50,,0,40,100","130,2,,45,90,,40,0,100","140,2,,55,88,,0,40,100","150,1,,135,64,,,,100","160,2,,145,50,,5,14,100","170,0,,,,5","180,0,,60,55","190,1,,,,-5,,,100","200,1,,60,45,,,,100","210,1,,54,45,,,,100","220,2,,35,30,,19,5,100","230,2,,15,50,,0,20,100","240,2,,35,70,,20,0,100","250,2,,54,55,,0,20,100","260,1,,60,55,,,,100","270,0,,,,5","280,,5","290,,2"];
+let L='ar',rows=[],P=[],timer=null,cur=0;
+const t=(k,p)=>{let s=T[L][k]||k;for(const q in p)s=s.replace('{'+q+'}',p[q]);return s};
+const num=v=>{v=String(v).trim().replace(',','.');return v===''||isNaN(v)?null:parseFloat(v)};
+const blank=()=>Object.fromEntries(COLS.map(c=>[c,'']));
+const fromStr=s=>{const a=s.split(',');const r=blank();COLS.forEach((c,i)=>r[c]=a[i]||'');return r};
+
+function build(){
+  let abs=true,st={x:0,y:0,z:0},spin=false,lastG=null,ended=false,W=[];
+  const pts=[{x:0,y:0,z:0,row:-1,cut:false}];
+  rows.forEach((r,ix)=>{
+    if(ended)return;
+    const n=r.n||ix+1,w=(k,p)=>W.push({c:'',m:t('row')+' '+n+': '+t(k,p)});
+    const g=num(r.g),m=num(r.m),X=num(r.x),Y=num(r.y),Z=num(r.z),I=num(r.i),J=num(r.j),F=num(r.f);
+    if(g===90)abs=true;if(g===91)abs=false;
+    if([28,80,83,87].includes(g))W.push({c:'info',m:t('row')+' '+n+': '+t('later',{c:'G'+g})});
+    if([6,92,93,94].includes(m))W.push({c:'info',m:t('row')+' '+n+': '+t('later',{c:'M'+m})});
+    const has=X!==null||Y!==null||Z!==null;
+    let mg=[0,1,2,3].includes(g)?g:null;
+    if(mg!==null)lastG=mg;else if(has&&!([28,80,83,87,90,91,70,71,94,95].includes(g)))mg=lastG;
+    if(has&&mg===null&&g===null){w('noG')}
+    if(has&&mg!==null){
+      const tg={x:X===null?st.x:abs?X:st.x+X,y:Y===null?st.y:abs?Y:st.y+Y,z:Z===null?st.z:abs?Z:st.z+Z};
+      const cut=mg!==0;
+      if(cut&&F===null&&!rows.slice(0,ix).some(q=>num(q.f)!==null))w('noF');
+      if(cut&&!spin)w('noSpin');
+      if(mg<2){pts.push({...tg,row:ix,cut});}
+      else{
+        if(!I&&!J){w('noIJ');pts.push({...tg,row:ix,cut});}
+        else{
+          const a=Math.abs(I||0),b=Math.abs(J||0),cw=mg===2,tol=1;
+          let best=null;
+          for(const si of[1,-1])for(const sj of[1,-1]){
+            const cx=st.x+si*a,cy=st.y+sj*b,r0=Math.hypot(st.x-cx,st.y-cy),r1=Math.hypot(tg.x-cx,tg.y-cy);
+            const a0=Math.atan2(st.y-cy,st.x-cx),a1=Math.atan2(tg.y-cy,tg.x-cx);
+            let sw=cw?a0-a1:a1-a0;sw=((sw%(2*Math.PI))+2*Math.PI)%(2*Math.PI);if(sw<1e-9)sw=2*Math.PI;
+            const err=Math.abs(r0-r1),ok=err<=Math.max(tol,.03*r0);
+            const sc=(ok?0:1000)+err+(ok?sw:0);
+            if(!best||sc<best.sc)best={sc,ok,cx,cy,r0,r1,a0,sw,cw};
+          }
+          if(!best.ok)w('arcBad',{a:best.r0.toFixed(1),b:best.r1.toFixed(1)});
+          const N=Math.max(12,Math.ceil(best.sw*24/Math.PI));
+          for(let k=1;k<=N;k++){
+            const f=k/N,an=best.a0+(best.cw?-1:1)*best.sw*f,rr=best.r0+(best.r1-best.r0)*f;
+            pts.push({x:k===N?tg.x:best.cx+rr*Math.cos(an),y:k===N?tg.y:best.cy+rr*Math.sin(an),z:st.z+(tg.z-st.z)*f,row:ix,cut:true});
+          }
+        }
+      }
+      st=tg;
+    }
+    if(m===3)spin=true;if(m===5)spin=false;if(m===2)ended=true;
+  });
+  let acc=0;pts[0].l=0;
+  for(let k=1;k<pts.length;k++){acc+=Math.hypot(pts[k].x-pts[k-1].x,pts[k].y-pts[k-1].y,pts[k].z-pts[k-1].z);pts[k].l=acc}
+  return{pts,W};
+}
+
+function setup(c){const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);return{x,w,h}}
+function path(x,X,Y){
+  for(let k=1;k<P.length;k++){
+    const a=P[k-1],b=P[k];x.beginPath();x.setLineDash(b.cut?[]:[5,4]);
+    x.strokeStyle=b.cut?'#f2b134':'#6b7b88';x.globalAlpha=k<=cur?1:.2;x.lineWidth=b.cut?2.4:1.4;
+    x.moveTo(X(a),Y(a));x.lineTo(X(b),Y(b));x.stroke();
+  }
+  x.globalAlpha=1;x.setLineDash([]);
+}
+function drawTop(){
+  const{x,w,h}=setup($('#c1'));
+  const xs=P.map(p=>p.x).concat(0),ys=P.map(p=>p.y).concat(0);
+  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),pad=26;
+  const s=Math.min((w-2*pad)/Math.max(x1-x0,10),(h-2*pad)/Math.max(y1-y0,10));
+  const ox=pad+((w-2*pad)-(x1-x0)*s)/2,oy=h-pad-((h-2*pad)-(y1-y0)*s)/2;
+  const fx=v=>ox+(v-x0)*s,fy=v=>oy-(v-y0)*s;
+  const g=[5,10,20,25,50,100].find(v=>v*s>=30)||100;
+  x.font='10px ui-monospace,monospace';x.fillStyle='#5d6c78';x.strokeStyle='#1f2a33';x.lineWidth=1;
+  for(let v=Math.floor(x0/g)*g;v<=x1+g;v+=g){x.beginPath();x.moveTo(fx(v),0);x.lineTo(fx(v),h);x.stroke();x.fillText(v,fx(v)+2,h-3)}
+  for(let v=Math.floor(y0/g)*g;v<=y1+g;v+=g){x.beginPath();x.moveTo(0,fy(v));x.lineTo(w,fy(v));x.stroke();x.fillText(v,2,fy(v)-2)}
+  x.strokeStyle='#4a5a66';x.lineWidth=1.5;x.beginPath();x.moveTo(fx(0),0);x.lineTo(fx(0),h);x.moveTo(0,fy(0));x.lineTo(w,fy(0));x.stroke();
+  path(x,p=>fx(p.x),p=>fy(p.y));
+  const c=P[cur];x.strokeStyle='#4fd1c5';x.lineWidth=2;x.beginPath();x.arc(fx(c.x),fy(c.y),7,0,7);
+  x.moveTo(fx(c.x)-11,fy(c.y));x.lineTo(fx(c.x)+11,fy(c.y));x.moveTo(fx(c.x),fy(c.y)-11);x.lineTo(fx(c.x),fy(c.y)+11);x.stroke();
+}
+function drawDepth(){
+  const{x,w,h}=setup($('#c2'));
+  const zs=P.map(p=>p.z).concat(0),z0=Math.min(...zs)-2,z1=Math.max(...zs)+2,Lt=Math.max(P[P.length-1].l,1),pad=18;
+  const fx=p=>pad+p.l/Lt*(w-2*pad),fy=p=>h-pad-(p.z-z0)/(z1-z0)*(h-2*pad);
+  x.fillStyle='#1b2630';x.fillRect(0,fy({z:0}),w,h);
+  x.strokeStyle='#4a5a66';x.lineWidth=1.5;x.beginPath();x.moveTo(0,fy({z:0}));x.lineTo(w,fy({z:0}));x.stroke();
+  x.fillStyle='#5d6c78';x.font='10px ui-monospace,monospace';x.fillText('Z0',3,fy({z:0})-3);
+  path(x,fx,fy);
+  const c=P[cur];x.fillStyle='#4fd1c5';x.beginPath();x.arc(fx(c),fy(c),5,0,7);x.fill();
+  x.fillText('Z '+c.z.toFixed(1),Math.min(fx(c)+8,w-48),Math.max(fy(c)-8,12));
+}
+function codeName(r){
+  const g=num(r.g),m=num(r.m);let s=[];
+  if(g!==null)s.push('G'+String(g).padStart(2,'0'));
+  if(m!==null)s.push('M'+String(m).padStart(2,'0'));
+  return s.join(' ');
+}
+function update(){
+  const c=P[cur],r=c.row>=0?rows[c.row]:null;
+  $('#ro').textContent='X '+c.x.toFixed(1)+'   Y '+c.y.toFixed(1)+'   Z '+c.z.toFixed(1)+(r?'   |   N '+(r.n||c.row+1)+'  '+codeName(r):'');
+  document.querySelectorAll('#tb tr[data-i]').forEach(tr=>tr.classList.toggle('on',+tr.dataset.i===c.row));
+  drawTop();drawDepth();
+}
+function run(){
+  const b=build();P=b.pts;$('#sl').max=P.length-1;if(cur>P.length-1)cur=P.length-1;$('#sl').value=cur;
+  const ul=$('#warn');ul.innerHTML='';
+  const list=b.W.length?b.W:[{c:'ok',m:t('ok')}];
+  list.forEach(w=>{const li=document.createElement('li');if(w.c)li.className=w.c;li.textContent=w.m;ul.appendChild(li)});
+  update();
+}
+function hint(col,r){
+  const v=num(r[col]);const h=$('#hint');
+  if(v===null||!D[col.toUpperCase()][v]){h.textContent=t('hint');return}
+  h.textContent=col.toUpperCase()+String(v).padStart(2,'0')+' — '+D[col.toUpperCase()][v][L==='ar'?0:1];
+}
+function render(){
+  const tb=$('#tb');tb.innerHTML='';
+  const hr=tb.insertRow();COLS.forEach(c=>{const th=document.createElement('th');th.textContent=c==='note'?'Notes':c.toUpperCase();hr.appendChild(th)});hr.insertCell();
+  rows.forEach((r,i)=>{
+    const tr=tb.insertRow();tr.dataset.i=i;
+    COLS.forEach(c=>{
+      const td=tr.insertCell(),inp=document.createElement('input');
+      inp.value=r[c];inp.autocomplete='off';inp.setAttribute('aria-label',c);
+      inp.className=c==='note'?'nt':c==='n'?'n':'';
+      inp.oninput=()=>{r[c]=inp.value;if(c==='g'||c==='m')hint(c,r);run()};
+      inp.onfocus=()=>{if(c==='g'||c==='m')hint(c,r);else $('#hint').textContent=t('hint')};
+      td.appendChild(inp);
+    });
+    const td=tr.insertCell(),bt=document.createElement('button');bt.textContent='×';bt.setAttribute('aria-label','delete');
+    bt.onclick=()=>{rows.splice(i,1);render();run()};td.appendChild(bt);
+  });
+}
+function lang(){
+  const D2=document.documentElement;D2.lang=L;D2.dir=L==='ar'?'rtl':'ltr';
+  $('#lang').textContent=L==='ar'?'EN':'عربي';
+  ['title','sub','top','depth','warns','cut','rapid','add','ex','clr','rst'].forEach(k=>{const e=$('#t-'+k)||$('#'+k);if(e)e.textContent=t(k)});
+  $('#play').textContent=timer?t('pause'):t('play');$('#hint').textContent=t('hint');run();
+}
+function stop(){clearInterval(timer);timer=null;$('#play').textContent=t('play')}
+$('#play').onclick=()=>{
+  if(timer){stop();return}
+  if(cur>=P.length-1)cur=0;
+  const step=Math.max(1,Math.round(P.length/220));
+  timer=setInterval(()=>{cur=Math.min(cur+step,P.length-1);$('#sl').value=cur;update();if(cur>=P.length-1)stop()},30);
+  $('#play').textContent=t('pause');
+};
+$('#rst').onclick=()=>{stop();cur=0;$('#sl').value=0;update()};
+$('#sl').oninput=e=>{cur=+e.target.value;update()};
+$('#lang').onclick=()=>{L=L==='ar'?'en':'ar';lang()};
+$('#add').onclick=()=>{rows.push(blank());render();run();const i=document.querySelectorAll('#tb tr[data-i]');if(i.length)i[i.length-1].querySelector('input').focus()};
+$('#ex').onclick=()=>{stop();rows=EX.map(fromStr);cur=0;render();run();const li=document.createElement('li');li.className='info';li.textContent=t('fix');$('#warn').appendChild(li)};
+$('#clr').onclick=()=>{stop();rows=[blank()];cur=0;render();run()};
+addEventListener('resize',()=>{if(P.length)update()});
+rows=EX.map(fromStr);render();lang();
+</script>
+</body>
+</html>
